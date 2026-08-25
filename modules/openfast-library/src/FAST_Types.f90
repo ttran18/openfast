@@ -107,6 +107,7 @@ IMPLICIT NONE
     REAL(SiKi) , DIMENSION(:,:,:), ALLOCATABLE  :: WaveElevVisGrid      !< wave elevation at WaveElevVis{XY}; first dimension is time step; second/third dimensions are grid of elevations [m,-]
     TYPE(FAST_VTK_BLSurfaceType) , DIMENSION(:), ALLOCATABLE  :: BladeShape      !< AirfoilCoords for each blade [m]
     REAL(SiKi) , DIMENSION(:), ALLOCATABLE  :: MorisonVisRad      !< radius of each Morison node [m]
+    REAL(SiKi) , DIMENSION(:), ALLOCATABLE  :: GSRad      !< radius of each AeroDyn generalized support structure node [m]
   END TYPE FAST_VTK_SurfaceType
 ! =======================
 ! =========  FAST_VTK_ModeShapeType  =======
@@ -826,6 +827,18 @@ subroutine FAST_CopyVTK_SurfaceType(SrcVTK_SurfaceTypeData, DstVTK_SurfaceTypeDa
       end if
       DstVTK_SurfaceTypeData%MorisonVisRad = SrcVTK_SurfaceTypeData%MorisonVisRad
    end if
+   if (allocated(SrcVTK_SurfaceTypeData%GSRad)) then
+      LB(1:1) = lbound(SrcVTK_SurfaceTypeData%GSRad)
+      UB(1:1) = ubound(SrcVTK_SurfaceTypeData%GSRad)
+      if (.not. allocated(DstVTK_SurfaceTypeData%GSRad)) then
+         allocate(DstVTK_SurfaceTypeData%GSRad(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstVTK_SurfaceTypeData%GSRad.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstVTK_SurfaceTypeData%GSRad = SrcVTK_SurfaceTypeData%GSRad
+   end if
 end subroutine
 
 subroutine FAST_DestroyVTK_SurfaceType(VTK_SurfaceTypeData, ErrStat, ErrMsg)
@@ -863,6 +876,9 @@ subroutine FAST_DestroyVTK_SurfaceType(VTK_SurfaceTypeData, ErrStat, ErrMsg)
    if (allocated(VTK_SurfaceTypeData%MorisonVisRad)) then
       deallocate(VTK_SurfaceTypeData%MorisonVisRad)
    end if
+   if (allocated(VTK_SurfaceTypeData%GSRad)) then
+      deallocate(VTK_SurfaceTypeData%GSRad)
+   end if
 end subroutine
 
 subroutine FAST_PackVTK_SurfaceType(RF, Indata)
@@ -891,6 +907,7 @@ subroutine FAST_PackVTK_SurfaceType(RF, Indata)
       end do
    end if
    call RegPackAlloc(RF, InData%MorisonVisRad)
+   call RegPackAlloc(RF, InData%GSRad)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -926,6 +943,7 @@ subroutine FAST_UnPackVTK_SurfaceType(RF, OutData)
       end do
    end if
    call RegUnpackAlloc(RF, OutData%MorisonVisRad); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%GSRad); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine FAST_CopyVTK_ModeShapeType(SrcVTK_ModeShapeTypeData, DstVTK_ModeShapeTypeData, CtrlCode, ErrStat, ErrMsg)

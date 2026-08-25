@@ -3845,6 +3845,8 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    CHARACTER(ErrMsgLen)                    :: ErrMsg2
    CHARACTER(*), PARAMETER                 :: RoutineName = 'SetVTKParameters'
    INTEGER(IntKi)                          :: rootNode, cylNode, tipNode
+   INTEGER(IntKi), ALLOCATABLE             :: gsNodeCount(:)      !< node count for averaging GS radii
+   INTEGER(IntKi)                          :: iMem, iNode, iGSk   !< loop counters for GS radius computation
 
 
    ErrStat = ErrID_None
@@ -3987,6 +3989,41 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
 
    end if
       
+   
+   !.......................
+   ! generalized support structure surfaces
+   !.......................
+   if ( p_FAST%CompAero == Module_AD .and. allocated(InitOutData_AD%rotors) ) then
+      if ( AD%p%GS%hasGSMod .and. allocated(AD%Input) .and. allocated(AD%Input(1)%rotors) ) then
+         if ( AD%Input(1)%rotors(1)%GSMotion%NNodes > 0 ) then
+            CALL AllocAry(p_FAST%VTK_Surface%GSRad, AD%Input(1)%rotors(1)%GSMotion%NNodes, 'VTK_Surface%GSRad', ErrStat2, ErrMsg2)
+               CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+               IF (ErrStat >= AbortErrLev) RETURN
+
+            CALL AllocAry(gsNodeCount, AD%Input(1)%rotors(1)%GSMotion%NNodes, 'gsNodeCount', ErrStat2, ErrMsg2)
+               CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+               IF (ErrStat >= AbortErrLev) RETURN
+
+            p_FAST%VTK_Surface%GSRad = 0.0_SiKi
+            gsNodeCount = 0
+
+            do iMem = 1, AD%p%GS%NMembers
+               do iNode = 1, AD%p%GS%Members(iMem)%NElements + 1
+                  iGSk = AD%p%GS%Members(iMem)%NodeIndx(iNode)
+                  p_FAST%VTK_Surface%GSRad(iGSk) = p_FAST%VTK_Surface%GSRad(iGSk) + real(AD%p%GS%Members(iMem)%R(iNode), SiKi)
+                  gsNodeCount(iGSk) = gsNodeCount(iGSk) + 1
+               end do
+            end do
+
+            do iGSk = 1, AD%Input(1)%rotors(1)%GSMotion%NNodes
+               if (gsNodeCount(iGSk) > 0) p_FAST%VTK_Surface%GSRad(iGSk) = p_FAST%VTK_Surface%GSRad(iGSk) / gsNodeCount(iGSk)
+            end do
+
+            deallocate(gsNodeCount)
+         end if
+      end if
+   end if
+
    
    !.......................
    ! blade surfaces
@@ -6301,9 +6338,6 @@ SUBROUTINE WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInf
    INTEGER(IntKi)                          :: ErrStat2
    CHARACTER(ErrMsgLen)                    :: ErrMSg2
    CHARACTER(*), PARAMETER                 :: RoutineName = 'WrVTK_Surfaces'
-   REAL(SiKi),     ALLOCATABLE             :: GSRad(:)            !< radius of each GS node for surface visualization
-   INTEGER(IntKi), ALLOCATABLE             :: gsNodeCount(:)      !< node count for averaging GS radii
-   INTEGER(IntKi)                          :: iMem, iNode, iGSk   !< loop counters for GS radius computation
 
    ! Ground (written at initialization)
 
@@ -6332,12 +6366,11 @@ SUBROUTINE WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInf
          ! Generalized support structure surface (from AeroDyn GS model)
          if (p_FAST%CompAero == Module_AD .and. AD%p%GS%hasGSMod) then
             if (allocated(AD%Input) .and. allocated(AD%Input(INPUT_CURR)%rotors)) then
-               if (AD%Input(INPUT_CURR)%rotors(iRot)%GSMotion%NNodes > 0) then 
+               if (allocated(p_FAST%VTK_Surface%GSRad) .and. AD%Input(INPUT_CURR)%rotors(iRot)%GSMotion%NNodes > 0) then
                   call MeshWrVTK_Ln2Surface(p_FAST%TurbinePos, AD%Input(INPUT_CURR)%rotors(iRot)%GSMotion, &
                                             trim(p_FAST%VTK_OutFileRoot)//'.GSSurface'//Num2LStr(iRot), &
                                             y_FAST%VTK_count, OutputFields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, &
-                                            p_FAST%VTK_Surface%NumSectors, GSRad)
-
+                                            p_FAST%VTK_Surface%NumSectors, p_FAST%VTK_Surface%GSRad)
                end if
             end if
          end if
