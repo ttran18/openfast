@@ -102,6 +102,7 @@ typedef    ^    AD_VTK_BLSurfaceType     SiKi                    AirfoilCoords  
 
 typedef    ^    AD_VTK_RotSurfaceType    AD_VTK_BLSurfaceType    BladeShape          {:}    -    -    "AirfoilCoords for each blade"    -
 typedef    ^          ^                  SiKi                    TowerRad            {:}    -    -    "radius of each ED tower node"    m
+typedef    ^          ^                  SiKi                    GSRad               {:}    -    -    "radius of each GS node"          m
 
 # General support data types
 typedef ^   GSJointType IntKi   JointID -   -   -   "User-specified joint ID for the general support structure" -

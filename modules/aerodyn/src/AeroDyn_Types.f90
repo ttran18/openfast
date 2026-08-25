@@ -112,6 +112,7 @@ IMPLICIT NONE
   TYPE, PUBLIC :: AD_VTK_RotSurfaceType
     TYPE(AD_VTK_BLSurfaceType) , DIMENSION(:), ALLOCATABLE  :: BladeShape      !< AirfoilCoords for each blade [-]
     REAL(SiKi) , DIMENSION(:), ALLOCATABLE  :: TowerRad      !< radius of each ED tower node [m]
+    REAL(SiKi) , DIMENSION(:), ALLOCATABLE  :: GSRad         !< radius of each GS node [m]
   END TYPE AD_VTK_RotSurfaceType
 ! =======================
 ! =========  GSJointType  =======
@@ -908,6 +909,18 @@ subroutine AD_CopyVTK_RotSurfaceType(SrcVTK_RotSurfaceTypeData, DstVTK_RotSurfac
       end if
       DstVTK_RotSurfaceTypeData%TowerRad = SrcVTK_RotSurfaceTypeData%TowerRad
    end if
+   if (allocated(SrcVTK_RotSurfaceTypeData%GSRad)) then
+      LB(1:1) = lbound(SrcVTK_RotSurfaceTypeData%GSRad)
+      UB(1:1) = ubound(SrcVTK_RotSurfaceTypeData%GSRad)
+      if (.not. allocated(DstVTK_RotSurfaceTypeData%GSRad)) then
+         allocate(DstVTK_RotSurfaceTypeData%GSRad(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstVTK_RotSurfaceTypeData%GSRad.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstVTK_RotSurfaceTypeData%GSRad = SrcVTK_RotSurfaceTypeData%GSRad
+   end if
 end subroutine
 
 subroutine AD_DestroyVTK_RotSurfaceType(VTK_RotSurfaceTypeData, ErrStat, ErrMsg)
@@ -933,6 +946,9 @@ subroutine AD_DestroyVTK_RotSurfaceType(VTK_RotSurfaceTypeData, ErrStat, ErrMsg)
    if (allocated(VTK_RotSurfaceTypeData%TowerRad)) then
       deallocate(VTK_RotSurfaceTypeData%TowerRad)
    end if
+   if (allocated(VTK_RotSurfaceTypeData%GSRad)) then
+      deallocate(VTK_RotSurfaceTypeData%GSRad)
+   end if
 end subroutine
 
 subroutine AD_PackVTK_RotSurfaceType(RF, Indata)
@@ -952,6 +968,8 @@ subroutine AD_PackVTK_RotSurfaceType(RF, Indata)
       end do
    end if
    call RegPackAlloc(RF, InData%TowerRad)
+   if (RegCheckErr(RF, RoutineName)) return
+   call RegPackAlloc(RF, InData%GSRad)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -978,6 +996,7 @@ subroutine AD_UnPackVTK_RotSurfaceType(RF, OutData)
       end do
    end if
    call RegUnpackAlloc(RF, OutData%TowerRad); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%GSRad); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine AD_CopyGSJointType(SrcGSJointTypeData, DstGSJointTypeData, CtrlCode, ErrStat, ErrMsg)

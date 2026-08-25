@@ -6301,6 +6301,9 @@ SUBROUTINE WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInf
    INTEGER(IntKi)                          :: ErrStat2
    CHARACTER(ErrMsgLen)                    :: ErrMSg2
    CHARACTER(*), PARAMETER                 :: RoutineName = 'WrVTK_Surfaces'
+   REAL(SiKi),     ALLOCATABLE             :: GSRad(:)            !< radius of each GS node for surface visualization
+   INTEGER(IntKi), ALLOCATABLE             :: gsNodeCount(:)      !< node count for averaging GS radii
+   INTEGER(IntKi)                          :: iMem, iNode, iGSk   !< loop counters for GS radius computation
 
    ! Ground (written at initialization)
 
@@ -6325,6 +6328,19 @@ SUBROUTINE WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInf
          ! Tower motions
          call MeshWrVTK_Ln2Surface(p_FAST%TurbinePos, ED%y(iRot)%TowerLn2Mesh, trim(p_FAST%VTK_OutFileRoot)//'.TowerSurface'//Num2LStr(iRot), &
                                    y_FAST%VTK_count, OutputFields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, p_FAST%VTK_Surface%NumSectors, p_FAST%VTK_Surface%TowerRad )
+
+         ! Generalized support structure surface (from AeroDyn GS model)
+         if (p_FAST%CompAero == Module_AD .and. AD%p%GS%hasGSMod) then
+            if (allocated(AD%Input) .and. allocated(AD%Input(INPUT_CURR)%rotors)) then
+               if (AD%Input(INPUT_CURR)%rotors(iRot)%GSMotion%NNodes > 0) then 
+                  call MeshWrVTK_Ln2Surface(p_FAST%TurbinePos, AD%Input(INPUT_CURR)%rotors(iRot)%GSMotion, &
+                                            trim(p_FAST%VTK_OutFileRoot)//'.GSSurface'//Num2LStr(iRot), &
+                                            y_FAST%VTK_count, OutputFields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, &
+                                            p_FAST%VTK_Surface%NumSectors, GSRad)
+
+               end if
+            end if
+         end if
       end do
    end if
 

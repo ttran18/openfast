@@ -2600,12 +2600,13 @@ END SUBROUTINE SetOutParam
 
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This subroutine sets up the information needed for plotting VTK surfaces.
-subroutine AD_SetVTKSurface(InitOutData_AD, u_AD, VTK_Surface, errStat, errMsg)
+subroutine AD_SetVTKSurface(InitOutData_AD, u_AD, VTK_Surface, errStat, errMsg, p_AD)
    type(AD_InitOutputType),       intent(inout) :: InitOutData_AD   !< The initialization output from AeroDyn
    type(AD_InputType),  target,   intent(in   ) :: u_AD
    type(AD_VTK_RotSurfaceType), allocatable, intent(inout) :: VTK_Surface(:) ! VTK_Surface for each rotor
    integer(IntKi),               intent(  out) :: errStat          !< Error status of the operation
    character(*),                 intent(  out) :: errMsg           !< Error message if errStat /= ErrID_None
+   type(AD_ParameterType),       intent(in   ), optional :: p_AD   !< AeroDyn parameters (for GS radii)
    real(SiKi)              :: TwrDiam_top, TwrDiam_base, TwrRatio, TwrLength
    integer(IntKi)          :: topNode, baseNode, cylNode, tipNode, rootNode
    integer(IntKi)          :: k
@@ -2616,6 +2617,8 @@ subroutine AD_SetVTKSurface(InitOutData_AD, u_AD, VTK_Surface, errStat, errMsg)
    type(MeshType), pointer :: Mesh
    integer(IntKi)          :: nBlades
    integer(IntKi)          :: nWT
+   integer(IntKi)          :: iMem, iNode
+   integer(IntKi), allocatable :: gsNodeCount(:)   ! count of radii contributions per GS node (for averaging)
    errStat = ErrID_None
    errMsg  = ""
    
@@ -2672,6 +2675,30 @@ subroutine AD_SetVTKSurface(InitOutData_AD, u_AD, VTK_Surface, errStat, errMsg)
             call AD_SetVTKDefaultBladeParams(u_AD%rotors(iWT)%BladeMotion(K), VTK_Surface(iWT)%BladeShape(K), tipNode, rootNode, cylNode, errStat2, errMsg2, BlChord=InitOutData_AD%rotors(iWT)%BladeProps(k)%BlChord); if (Failed()) return
          end do                           
       endif
+
+      !.......................
+      ! generalized support structure radii
+      !.......................
+      if (present(p_AD)) then
+         if (p_AD%GS%hasGSMod .and. u_AD%rotors(iWT)%GSMotion%NNodes > 0) then
+            CALL AllocAry(VTK_Surface(iWT)%GSRad, u_AD%rotors(iWT)%GSMotion%NNodes, 'VTK_Surface(iWT)%GSRad', errStat2, errMsg2); if(Failed()) return
+            CALL AllocAry(gsNodeCount, u_AD%rotors(iWT)%GSMotion%NNodes, 'gsNodeCount', errStat2, errMsg2); if(Failed()) return
+            VTK_Surface(iWT)%GSRad = 0.0_SiKi
+            gsNodeCount            = 0
+            do iMem = 1, p_AD%GS%NMembers
+               do iNode = 1, p_AD%GS%Members(iMem)%NElements + 1
+                  k = p_AD%GS%Members(iMem)%NodeIndx(iNode)
+                  VTK_Surface(iWT)%GSRad(k) = VTK_Surface(iWT)%GSRad(k) + real(p_AD%GS%Members(iMem)%R(iNode), SiKi)
+                  gsNodeCount(k)            = gsNodeCount(k) + 1
+               end do
+            end do
+            do k = 1, u_AD%rotors(iWT)%GSMotion%NNodes
+               if (gsNodeCount(k) > 0) VTK_Surface(iWT)%GSRad(k) = VTK_Surface(iWT)%GSRad(k) / gsNodeCount(k)
+            end do
+            deallocate(gsNodeCount)
+         endif
+      endif
+
    enddo ! iWT, turbines
 
 contains
@@ -2732,6 +2759,12 @@ subroutine AD_WrVTK_Surfaces(u_AD, y_AD, RefPoint, VTK_Surface, VTK_count, OutFi
                                     VTK_count, OutputFields, errStat2, errMsg2, tWidth , verts=VTK_Surface(iWT)%BladeShape(K)%AirfoilCoords &
                                     ,Sib=y_AD%rotors(iWT)%BladeLoad(k) )
       end do                  
+
+      ! Generalized support structure surface
+      if (u_AD%rotors(iWT)%GSMotion%nNodes > 0 ) then
+         call MeshWrVTK_Ln2Surface (RefPoint, u_AD%rotors(iWT)%GSMotion, trim(OutFileRoot)//trim(sWT)//'.GSSurface', &
+                                    VTK_count, OutputFields, errStat2, errMsg2, tWidth, numSectors, VTK_Surface(iWT)%GSRad)
+      endif
    enddo
 
 end subroutine AD_WrVTK_Surfaces
@@ -2779,7 +2812,14 @@ subroutine AD_WrVTK_LinesPoints(u_AD, y_AD, RefPoint, VTK_count, OutFileRoot, tW
       do K=1,nBlades
          call MeshWrVTK(RefPoint, u_AD%rotors(iWT)%BladeMotion(K), trim(OutFileRoot)//trim(sWT)//'.Blade'//trim(num2lstr(k)), &
                         VTK_count, OutputFields, errStat2, errMsg2, tWidth, Sib=y_AD%rotors(iWT)%BladeLoad(k) )
-      end do                  
+      end do
+
+      ! Generalized support structure lines
+      print*,'u_AD%rotors(iWT)%GSMotion%nNodes:',u_AD%rotors(iWT)%GSMotion%nNodes
+      if (u_AD%rotors(iWT)%GSMotion%nNodes > 0) then
+         call MeshWrVTK(RefPoint, u_AD%rotors(iWT)%GSMotion, trim(OutFileRoot)//trim(sWT)//'.GS', &
+                        VTK_count, OutputFields, errStat2, errMsg2, tWidth, Sib=y_AD%rotors(iWT)%GSLoad)
+      endif
    enddo
 
 end subroutine AD_WrVTK_LinesPoints

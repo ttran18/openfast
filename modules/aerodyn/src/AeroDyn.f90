@@ -1280,23 +1280,14 @@ subroutine Init_u( u, p, p_AD, InputFileData, MHK, WtrDpth, InitInp, errStat, er
             call MeshPositionNode(u%GSMotion, nodeCntr, position, errStat2, errMsg2)  ! orientation is identity by default
                if (failed()) return
          end do
-         !    ! create line2 elements
-         ! do k=1,nnodes-1_IntKi
-         !    call MeshConstructElement( u%GSMotion, ELEMENT_LINE2, errStat2, errMsg2, &
-         !       p1=p_AD%GS%Members(j)%NodeIndx(  k), &
-         !       p2=p_AD%GS%Members(j)%NodeIndx(k+1) )
-         !       call SetErrStat( errStat2, errMsg2, errStat, errMsg, RoutineName )
-         ! end do
-      end do
-
-      do j=1,nodeCntr
-         call MeshConstructElement( u%GSMotion     &
-                                   ,ELEMENT_POINT  &
-                                   ,errStat2       &
-                                   ,errMsg2        &
-                                   ,j              &
-                                  )
-         if (failed()) return
+         ! create LINE2 elements to connect nodes along each member (enables VTK surface rendering)
+         do k=1_IntKi,nnodes-1_IntKi
+            call MeshConstructElement( u%GSMotion, ELEMENT_LINE2, errStat2, errMsg2, &
+               p1=p_AD%GS%Members(j)%NodeIndx(  k), &
+               p2=p_AD%GS%Members(j)%NodeIndx(k+1) )
+            call SetErrStat( errStat2, errMsg2, errStat, errMsg, RoutineName )
+            if (failed()) return
+         end do
       end do
 
       call MeshCommit(u%GSMotion, errStat2, errMsg2 ); if (failed()) return
