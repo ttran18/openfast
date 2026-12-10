@@ -1134,7 +1134,7 @@ SUBROUTINE ParsePrimaryFileInfo( PriPath, InitInp, InputFile, RootName, NumBlade
          ! NumTwrNds - Number of tower nodes used in the analysis  (-) [used only when TwrPotent/=0, TwrShadow/=0, TwrAero=True, or MHK=1 or 2]
       call ParseVar( FileInfo_In, CurLine, "NumTwrNds", InputFileData%rotors(iR)%NumTwrNds, ErrStat2, ErrMsg2, UnEc )
          if (Failed()) return
-         !TwrElev        TwrDiam        TwrCd        TwrTI        TwrCb        TwrCp         TwrCa        TwrFTC      TwrFID
+         !TwrElev        TwrDiam        TwrCd        TwrTI        TwrCb        TwrCp         TwrCa        TwrAFTC      TwrAFID
       if ( InputFileData%Echo )   WRITE(UnEc, '(A)') 'Tower Table Header: '//FileInfo_In%Lines(CurLine)    ! Write section break to echo
       CurLine = CurLine + 1
          !(m)            (m)            (-)          (-)          (-)
@@ -1155,9 +1155,9 @@ SUBROUTINE ParsePrimaryFileInfo( PriPath, InitInp, InputFile, RootName, NumBlade
          if (Failed()) return 
       CALL AllocAry( InputFileData%rotors(iR)%TwrCa, InputFileData%rotors(iR)%NumTwrNds, 'TwrCa', ErrStat2, ErrMsg2)
          if (Failed()) return 
-      CALL AllocAry( InputFileData%rotors(iR)%TwrFTC, InputFileData%rotors(iR)%NumTwrNds, 'TwrFTC', ErrStat2, ErrMsg2)
+      CALL AllocAry( InputFileData%rotors(iR)%TwrAFTC, InputFileData%rotors(iR)%NumTwrNds, 'TwrAFTC', ErrStat2, ErrMsg2)
          if (Failed()) return
-      CALL AllocAry( InputFileData%rotors(iR)%TwrFID, InputFileData%rotors(iR)%NumTwrNds, 'TwrFID', ErrStat2, ErrMsg2)
+      CALL AllocAry( InputFileData%rotors(iR)%TwrAFID, InputFileData%rotors(iR)%NumTwrNds, 'TwrAFID', ErrStat2, ErrMsg2)
          if (Failed()) return
       do I=1,InputFileData%rotors(iR)%NumTwrNds
          call ParseAry ( FileInfo_In, CurLine, 'Properties for tower node '//trim( Int2LStr( I ) )//'.', TmpRe10, 9, ErrStat2, ErrMsg2, UnEc )
@@ -1169,8 +1169,8 @@ SUBROUTINE ParsePrimaryFileInfo( PriPath, InitInp, InputFile, RootName, NumBlade
          InputFileData%rotors(iR)%TwrCb(I)   = TmpRe10( 5)
          InputFileData%rotors(iR)%TwrCp(I)   = TmpRe10( 6)
          InputFileData%rotors(iR)%TwrCa(I)   = TmpRe10( 7)
-         InputFileData%rotors(iR)%TwrFTC(I) = TmpRe10( 8)
-         InputFileData%rotors(iR)%TwrFID(I)    = NINT(TmpRe10( 9))
+         InputFileData%rotors(iR)%TwrAFTC(I) = TmpRe10( 8)
+         InputFileData%rotors(iR)%TwrAFID(I)    = NINT(TmpRe10( 9))
       end do
    enddo
 

@@ -211,8 +211,8 @@ typedef	^	RotInputFile	ReKi	TwrTI	{:}	-	-	"Turbulence intensity for tower shadow
 typedef	^	RotInputFile	ReKi	TwrCb	{:}	-	-	"Coefficient of buoyancy at tower node"	-
 typedef	^	RotInputFile	ReKi	TwrCp	{:}	-	-	"Coefficient of dynamic pressure at tower node"	-
 typedef	^	RotInputFile	ReKi	TwrCa	{:}	-	-	"Coefficient of added mass at tower node"	-
-typedef	^	RotInputFile	ReKi	TwrFTC	{:}	-	-	"User-specified thickness-to-chord ratio at tower node"	-
-typedef	^	RotInputFile	ReKi	TwrFID	{:}	-	-	"User-specified airfoil member ID at tower node"	-
+typedef	^	RotInputFile	ReKi	TwrAFTC	{:}	-	-	"User-specified airfoil thickness-to-chord ratio at tower node"	-
+typedef	^	RotInputFile	ReKi	TwrAFID	{:}	-	-	"User-specified airfoil member ID at tower node"	-
 # Hub
 typedef	^	RotInputFile	ReKi	VolHub	    -	-	-	"Hub volume" m^3
 typedef	^	RotInputFile	ReKi	HubCenBx    -	-	-	"Hub center of buoyancy x direction offset" m
@@ -362,8 +362,8 @@ typedef  ^  ^                     ReKi                     BlTwist              
 typedef	^	RotParameterType	ReKi	TwrCb	{:}	-	-	"Coefficient of buoyancy at tower node"	-
 typedef	^	RotParameterType	ReKi	TwrCp	{:}	-	-	"Coefficient of dynamic pressure at tower node"	-
 typedef	^	RotParameterType	ReKi	TwrCa	{:}	-	-	"Coefficient of added mass at tower node"	-
-typedef	^	RotParameterType	ReKi	TwrFTC	{:}	-	-	"User-specified thickness-to-chord ratio at tower node"	-
-typedef	^	RotParameterType	ReKi	TwrFID	{:}	-	-	"User-specified airfoil member ID at tower node"	-
+typedef	^	RotParameterType	ReKi	TwrFATC	{:}	-	-	"User-specified airfoil thickness-to-chord ratio at tower node"	-
+typedef	^	RotParameterType	ReKi	TwrFAID	{:}	-	-	"User-specified airfoil member ID at tower node"	-
 typedef	^	RotParameterType	ReKi	BlCenBn	{:}{:}	-	-	"Normal offset between aerodynamic center and center of buoyancy at blade node"	m
 typedef	^	RotParameterType	ReKi	BlCenBt	{:}{:}	-	-	"Tangential offset between aerodynamic center and center of buoyancy at blade node"	m
 typedef	^	RotParameterType	ReKi	VolHub	    -	-	-	"Hub volume" m^3
