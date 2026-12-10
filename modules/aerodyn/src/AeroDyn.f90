@@ -65,6 +65,7 @@ module AeroDyn
    PUBLIC :: AD_VarsPackExtInput                !< Routine pack extended inputs
    public :: AD_CalcWind_Rotor                 !< Routine to calculate rotor wind inputs
    public :: AD_CalcWind_GS                    !< Routine to calculate general support structure wind inputs
+   public :: ADTwr_CalcOutput                 !< Calculate tower aerodynamic loads
   
 contains    
 !----------------------------------------------------------------------------------------------------------------------------------   
@@ -1666,6 +1667,8 @@ subroutine SetParameters( InitInp, InputFileData, RotData, p, p_AD, ErrStat, Err
       call move_alloc( RotData%TwrCb  , p%TwrCb   ) 
       call move_alloc( RotData%TwrCp  , p%TwrCp   ) 
       call move_alloc( RotData%TwrCa  , p%TwrCa   ) 
+      call move_alloc( RotData%TwrAFTC, p%TwrAFTC )
+      call move_alloc( RotData%TwrAFID, p%TwrAFID )
    else
       p%NumTwrNds = 0
    end if
@@ -2513,8 +2516,9 @@ subroutine RotCalcOutput( t, u, RotInflow, GSInflow, p, p_AD, x, xd, z, OtherSta
    endif 
 
    if ( p%TwrAero /= TwrAero_none ) then
-      call ADTwr_CalcOutput(p, u, RotInflow, m, y, ErrStat2, ErrMsg2 )
+      call ADTwr_CalcOutput(p, p_AD, u, RotInflow, m, y, ErrStat2, ErrMsg2 )
          call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
    endif
 
    if (p%GSAero/=GSAero_none) then
@@ -4651,8 +4655,8 @@ SUBROUTINE ValidateInputData( InitInp, InputFileData, NumBl, calcCrvAngle, ErrSt
       enddo
    endif
 
-   if (InputFileData%TwrAero /= TwrAero_none .and. InputFileData%TwrAero /= TwrAero_noVIV) then
-      call SetErrStat ( ErrID_Fatal, 'TwrAero must be 0 (none) or 1 (Tower aero on).', ErrStat, ErrMsg, RoutineName ) 
+   if (InputFileData%TwrAero /= TwrAero_none .and. InputFileData%TwrAero /= TwrAero_noVIV .and. InputFileData%TwrAero /= TwrAero_VIV) then
+      call SetErrStat ( ErrID_Fatal, 'TwrAero must be 0 (none) or 1 (Tower aero on for drag only) or 2 (Tower aero on for both lift, drag, and moment).', ErrStat, ErrMsg, RoutineName ) 
    end if
    if (Failed()) return
 
@@ -5919,11 +5923,12 @@ END SUBROUTINE TFin_CalcOutput
 
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This subroutine calculates the tower loads for the AeroDyn TowerLoad output mesh.
-SUBROUTINE ADTwr_CalcOutput(p, u, RotInflow, m, y, ErrStat, ErrMsg )
+SUBROUTINE ADTwr_CalcOutput(p, p_AD, u, RotInflow, m, y, ErrStat, ErrMsg )
 
    TYPE(RotInputType),           INTENT(IN   )  :: u           !< Inputs at Time t
    TYPE(RotInflowType),          INTENT(IN   )  :: RotInflow   !< Inputs at Time t
    TYPE(RotParameterType),       INTENT(IN   )  :: p           !< Parameters
+   TYPE(AD_ParameterType),       INTENT(IN   )  :: p_AD        !< Airfoil data
    TYPE(RotMiscVarType),         INTENT(INOUT)  :: m           !< Misc/optimization variables
    TYPE(RotOutputType),          INTENT(INOUT)  :: y           !< Outputs computed at t (Input only so that mesh con-
                                                                !!   nectivity information does not have to be recalculated)
@@ -5936,19 +5941,20 @@ SUBROUTINE ADTwr_CalcOutput(p, u, RotInflow, m, y, ErrStat, ErrMsg )
    real(ReKi)                                   :: V_rel(3)    ! relative wind speed on a tower node
    real(ReKi)                                   :: VL(2)       ! relative local x- and y-components of the wind speed on a tower node
    real(ReKi)                                   :: tmp(3)
+   real(ReKi)                                   :: moment(3)
    
    real(ReKi)                                   :: xTower(3)  ! tower x-orientation vector
    real(ReKi)                                   :: yTower(3)  ! tower y-orientation vector
     
-   !integer(intKi)                               :: ErrStat2
-   !character(ErrMsgLen)                         :: ErrMsg2
+   integer(intKi)                               :: ErrStat2
+   character(ErrMsgLen)                         :: ErrMsg2
    character(*), parameter                      :: RoutineName = 'ADTwr_CalcOutput'
    
    
    ErrStat = ErrID_None
    ErrMsg  = ""
 
-   IF (p%TwrAero == TwrAero_noVIV) THEN
+   ! IF (p%TwrAero == TwrAero_noVIV) THEN
    
       do j=1,p%NumTwrNds
       
@@ -5960,12 +5966,25 @@ SUBROUTINE ADTwr_CalcOutput(p, u, RotInflow, m, y, ErrStat, ErrMsg )
          VL(2) = dot_product( V_Rel, yTower )            ! relative local y-component of wind speed of the jth node in the tower
       
          m%W_Twr(j)  =  TwoNorm( VL )            ! relative wind speed normal to the tower at node j      
-         q     = 0.5 * p%TwrCd(j) * p%AirDens * p%TwrDiam(j) * m%W_Twr(j)
-      
-            ! force per unit length of the jth node in the tower
-         tmp(1) = q * VL(1)
-         tmp(2) = q * VL(2)
-         tmp(3) = 0.0_ReKi
+         IF (p%TwrAero == TwrAero_noVIV) THEN
+            q = 0.5_ReKi * p%TwrCd(j) * p%AirDens * p%TwrDiam(j) * m%W_Twr(j)
+            tmp = [q * VL(1), q * VL(2), 0.0_ReKi]
+            moment = 0.0_ReKi
+         ELSE IF (p%TwrAero == TwrAero_VIV)
+            if (.not. allocated(p_AD%AFI)) then
+               call SetErrStat(ErrID_Fatal, 'Tower airfoil data are not allocated.', ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+            if (p%TwrAFID(j) < 1 .or. p%TwrAFID(j) > size(p_AD%AFI)) then
+               call SetErrStat(ErrID_Fatal, 'Invalid TwrAFID at tower node '//trim(Int2LStr(j))//'.', &
+                  ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+            call ADTwr_PolarLoads(VL, p%TwrDiam(j), p%AirDens, p%KinVisc, &
+               p_AD%AFI(p%TwrAFID(j)), tmp, moment, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         END IF
       
          y%TowerLoad%force(:,j) = matmul( tmp, u%TowerMotion%Orientation(:,:,j) ) ! note that I'm calculating the transpose here, which is okay because we have 1-d arrays
          m%X_Twr(j) = tmp(1)
@@ -5973,13 +5992,42 @@ SUBROUTINE ADTwr_CalcOutput(p, u, RotInflow, m, y, ErrStat, ErrMsg )
       
       
             ! moment per unit length of the jth node in the tower
-         y%TowerLoad%moment(:,j) = 0.0_ReKi
+         y%TowerLoad%moment(:,j) = matmul(moment, u%TowerMotion%Orientation(:,:,j))
       
       end do
       
-   END IF
+   !END IF
 
 END SUBROUTINE ADTwr_CalcOutput
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Quasi-steady airfoil loads per unit tower length in the local tower frame.
+SUBROUTINE ADTwr_PolarLoads(VL, chord, density, viscosity, airfoil, force, moment, ErrStat, ErrMsg)
+   real(ReKi),               intent(in)  :: VL(2), chord, density, viscosity
+   type(AFI_ParameterType),  intent(in)  :: airfoil
+   real(ReKi),               intent(out) :: force(3), moment(3)
+   integer(IntKi),           intent(out) :: ErrStat
+   character(*),             intent(out) :: ErrMsg
+
+   real(ReKi) :: speed, alpha, reynolds, q
+   type(AFI_OutputType) :: coefs
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+   force = 0.0_ReKi
+   moment = 0.0_ReKi
+   speed = TwoNorm(VL)
+   if (speed == 0.0_ReKi) return
+
+   alpha = atan2(VL(2), VL(1))
+   reynolds = speed * chord / viscosity
+   call AFI_ComputeAirfoilCoefs(alpha, reynolds, 0.0_ReKi, airfoil, coefs, ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) return
+
+   q = 0.5_ReKi * density * chord * speed
+   force(1) = q * (coefs%Cd * VL(1) - coefs%Cl * VL(2))
+   force(2) = q * (coefs%Cd * VL(2) + coefs%Cl * VL(1))
+   moment(3) = q * speed * chord * coefs%Cm
+END SUBROUTINE ADTwr_PolarLoads
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This subroutine calculates the general support structure loads for the AeroDyn GSLoad output mesh.
 SUBROUTINE ADGS_CalcOutput(p, u, GSInflow, m, y, ErrStat, ErrMsg )

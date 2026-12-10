@@ -821,13 +821,13 @@ SUBROUTINE ParsePrimaryFileInfo( PriPath, InitInp, InputFile, RootName, NumBlade
    call ParseVar( FileInfo_In, CurLine, "TwrShadow", InputFileData%TwrShadow, ErrStat2, ErrMsg2, UnEc )
       if (Failed()) return
       ! TwrAero - Calculate tower aerodynamic loads? (flag)
-   call ParseVar( FileInfo_In, CurLine, "TwrAero", TwrAeroLogical, ErrStat2, ErrMsg2, UnEc )
+   call ParseVar( FileInfo_In, CurLine, "TwrAero", InputFileData%TwrAero, ErrStat2, ErrMsg2, UnEc )
       if (Failed()) return
-      if (TwrAeroLogical) then
-         InputFileData%TwrAero = TwrAero_NoVIV
-      else
-         InputFileData%TwrAero = TwrAero_None
-      end if
+!      if (TwrAeroLogical) then
+!         InputFileData%TwrAero = TwrAero_NoVIV
+!      else
+!         InputFileData%TwrAero = TwrAero_None
+!      end if
 
       ! GSPotent - Type of general support influence on wind based on potential flow around the member (switch)
    call ParseVar( FileInfo_In, CurLine, "GSPotent", InputFileData%GS%GSPotent, ErrStat2, ErrMsg2, UnEc )
