@@ -32,10 +32,12 @@ param    ^              -  IntKi    WakeMod_FVW             -  3  -  "Wake model
 param    ^              -  IntKi    TwrPotent_none          -  0  -  "no tower potential flow"                    -
 param    ^              -  IntKi    TwrPotent_baseline      -  1  -  "baseline tower potential flow"              -
 param    ^              -  IntKi    TwrPotent_Bak           -  2  -  "tower potential flow with Bak correction"   -
+param    ^              -  IntKi    TwrPotent_Joukowski     -  3  -  "tower potential flow with Joukowski transformation" -
 
 param    ^              -  IntKi    TwrShadow_none          -  0  -  "no tower shadow"                            -
 param    ^              -  IntKi    TwrShadow_Powles        -  1  -  "Powles tower shadow model"                  -
 param    ^              -  IntKi    TwrShadow_Eames         -  2  -  "Eames tower shadow model"                   -
+param    ^              -  IntKi    TwrShadow_Joukowski     -  3  -  "Joukowski tower shadow model"                -
 
 param    ^              -  IntKi    TwrAero_none            -  0  -  "no tower aero"                              -
 param    ^              -  IntKi    TwrAero_noVIV           -  1  -  "Tower aero model without VIV"               -
@@ -212,7 +214,7 @@ typedef	^	RotInputFile	ReKi	TwrCb	{:}	-	-	"Coefficient of buoyancy at tower node
 typedef	^	RotInputFile	ReKi	TwrCp	{:}	-	-	"Coefficient of dynamic pressure at tower node"	-
 typedef	^	RotInputFile	ReKi	TwrCa	{:}	-	-	"Coefficient of added mass at tower node"	-
 typedef	^	RotInputFile	ReKi	TwrAFTC	{:}	-	-	"User-specified airfoil thickness-to-chord ratio at tower node"	-
-typedef	^	RotInputFile	ReKi	TwrAFID	{:}	-	-	"User-specified airfoil member ID at tower node"	-
+typedef	^	RotInputFile	IntKi	TwrAFID	{:}	-	-	"User-specified airfoil member ID at tower node"	-
 # Hub
 typedef	^	RotInputFile	ReKi	VolHub	    -	-	-	"Hub volume" m^3
 typedef	^	RotInputFile	ReKi	HubCenBx    -	-	-	"Hub center of buoyancy x direction offset" m
@@ -239,8 +241,8 @@ typedef	^	AD_InputFile	Logical	Echo	-	-	-	"Echo input file to echo file"	-
 typedef	^	AD_InputFile	DbKi	DTAero	-	-	-	"Time interval for aerodynamic calculations {or \"default\"}"	s
 typedef	^	AD_InputFile	IntKi	Wake_Mod	-	-	-	"Type of wake/induction model {0=none, 1=BEMT, 2=DBEMT, 3=FVW}"	-
 typedef	^	AD_InputFile	IntKi	BEM_Mod	-	-	-	"Type of BEM model {1=legacy NoSweepPitchTwist, 2=polar grid}"	-
-typedef	^	AD_InputFile	IntKi	TwrPotent	-	-	-	"Type of tower influence on wind based on potential flow around the tower {0=none, 1=baseline potential flow, 2=potential flow with Bak correction}"	-
-typedef	^	AD_InputFile	IntKi	TwrShadow	-	-	-	"Type of tower influence on wind based on downstream tower shadow {0=none, 1=Powles model, 2=Eames model}"	-
+typedef	^	AD_InputFile	IntKi	TwrPotent	-	-	-	"Type of tower influence on wind based on potential flow around the tower {0=none, 1=baseline potential flow, 2=potential flow with Bak correction, 3=potential flow with Joukowski transformation}"	-
+typedef	^	AD_InputFile	IntKi	TwrShadow	-	-	-	"Type of tower influence on wind based on downstream tower shadow {0=none, 1=Powles model, 2=Eames model, 3=Joukowski model}"	-
 typedef	^	AD_InputFile	IntKi	TwrAero	-	-	-	"Calculate tower aerodynamic loads? {0=none, 1=aero without VIV, 2=aero with VIV}"	-
 typedef	^	AD_InputFile	Logical	CavitCheck	-	-	-	"Flag that tells us if we want to check for cavitation" -
 typedef ^   AD_InputFile    Logical NacelleDrag    -   -   -   "Include NacelleDrag effects?" flag
@@ -362,8 +364,8 @@ typedef  ^  ^                     ReKi                     BlTwist              
 typedef	^	RotParameterType	ReKi	TwrCb	{:}	-	-	"Coefficient of buoyancy at tower node"	-
 typedef	^	RotParameterType	ReKi	TwrCp	{:}	-	-	"Coefficient of dynamic pressure at tower node"	-
 typedef	^	RotParameterType	ReKi	TwrCa	{:}	-	-	"Coefficient of added mass at tower node"	-
-typedef	^	RotParameterType	ReKi	TwrFATC	{:}	-	-	"User-specified airfoil thickness-to-chord ratio at tower node"	-
-typedef	^	RotParameterType	ReKi	TwrFAID	{:}	-	-	"User-specified airfoil member ID at tower node"	-
+typedef	^	RotParameterType	ReKi	TwrAFTC	{:}	-	-	"User-specified airfoil thickness-to-chord ratio at tower node"	-
+typedef	^	RotParameterType	IntKi	TwrAFID	{:}	-	-	"User-specified airfoil member ID at tower node"	-
 typedef	^	RotParameterType	ReKi	BlCenBn	{:}{:}	-	-	"Normal offset between aerodynamic center and center of buoyancy at blade node"	m
 typedef	^	RotParameterType	ReKi	BlCenBt	{:}{:}	-	-	"Tangential offset between aerodynamic center and center of buoyancy at blade node"	m
 typedef	^	RotParameterType	ReKi	VolHub	    -	-	-	"Hub volume" m^3
@@ -398,8 +400,8 @@ typedef	^	RotParameterType	ReKi	dx	{:}	-	-	"vector that determines size of pertu
 typedef	^	RotParameterType	IntKi	Jac_ny	-	-	-	"number of outputs in jacobian matrix"	-
 typedef   ^     RotParameterType IntKi NumBl_Lin      -    -     -   "number of blades in the jacobian"	-
 
-typedef	^	RotParameterType	IntKi	TwrPotent	-	-	-	"Type of tower influence on wind based on potential flow around the tower {0=none, 1=baseline potential flow, 2=potential flow with Bak correction}"	-
-typedef	^	RotParameterType	IntKi	TwrShadow	-	-	-	"Type of tower influence on wind based on downstream tower shadow {0=none, 1=Powles model, 2=Eames model}"	-
+typedef	^	RotParameterType	IntKi	TwrPotent	-	-	-	"Type of tower influence on wind based on potential flow around the tower {0=none, 1=baseline potential flow, 2=potential flow with Bak correction, 3=potential flow with Joukowski transformation}"	-
+typedef	^	RotParameterType	IntKi	TwrShadow	-	-	-	"Type of tower influence on wind based on downstream tower shadow {0=none, 1=Powles model, 2=Eames model, 3=Joukowski model}"	-
 typedef	^	RotParameterType	IntKi	TwrAero	-	-	-	"Calculate tower aerodynamic loads? {0=none, 1=aero without VIV, 2=aero with VIV}"	switch
 typedef	^	RotParameterType	Integer	DBEMT_Mod	-	-	-	"DBEMT_Mod"	-
 typedef	^	RotParameterType	Logical	CavitCheck	-	-	-	"Flag that tells us if we want to check for cavitation" -
