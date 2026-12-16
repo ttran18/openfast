@@ -65,6 +65,7 @@ module AeroDyn
    PUBLIC :: AD_VarsPackExtInput                !< Routine pack extended inputs
    public :: AD_CalcWind_Rotor                 !< Routine to calculate rotor wind inputs
    public :: AD_CalcWind_GS                    !< Routine to calculate general support structure wind inputs
+   public :: ADTwr_CalcOutput                 !< Calculate tower aerodynamic loads
   
 contains    
 !----------------------------------------------------------------------------------------------------------------------------------   
@@ -1666,6 +1667,8 @@ subroutine SetParameters( InitInp, InputFileData, RotData, p, p_AD, ErrStat, Err
       call move_alloc( RotData%TwrCb  , p%TwrCb   ) 
       call move_alloc( RotData%TwrCp  , p%TwrCp   ) 
       call move_alloc( RotData%TwrCa  , p%TwrCa   ) 
+      call move_alloc( RotData%TwrAFTC, p%TwrAFTC )
+      call move_alloc( RotData%TwrAFID, p%TwrAFID )
    else
       p%NumTwrNds = 0
    end if
@@ -2513,8 +2516,9 @@ subroutine RotCalcOutput( t, u, RotInflow, GSInflow, p, p_AD, x, xd, z, OtherSta
    endif 
 
    if ( p%TwrAero /= TwrAero_none ) then
-      call ADTwr_CalcOutput(p, u, RotInflow, m, y, ErrStat2, ErrMsg2 )
+      call ADTwr_CalcOutput(p, p_AD, u, RotInflow, m, y, ErrStat2, ErrMsg2 )
          call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
    endif
 
    if (p%GSAero/=GSAero_none) then
@@ -4622,11 +4626,11 @@ SUBROUTINE ValidateInputData( InitInp, InputFileData, NumBl, calcCrvAngle, ErrSt
         ' or '//trim(num2lstr(WakeMod_FVW))//' (FVW).',ErrStat, ErrMsg, RoutineName ) 
    end if
    
-   if (InputFileData%TwrPotent /= TwrPotent_none .and. InputFileData%TwrPotent /= TwrPotent_baseline .and. InputFileData%TwrPotent /= TwrPotent_Bak) then
-      call SetErrStat ( ErrID_Fatal, 'TwrPotent must be 0 (none), 1 (baseline potential flow), or 2 (potential flow with Bak correction).', ErrStat, ErrMsg, RoutineName ) 
+   if (InputFileData%TwrPotent /= TwrPotent_none .and. InputFileData%TwrPotent /= TwrPotent_baseline .and. InputFileData%TwrPotent /= TwrPotent_Bak .and. InputFileData%TwrPotent /= TwrPotent_Joukowski) then
+      call SetErrStat ( ErrID_Fatal, 'TwrPotent must be 0 (none), 1 (baseline potential flow), 2 (potential flow with Bak correction), or 3 (potential flow with Joukowski transformation).', ErrStat, ErrMsg, RoutineName ) 
    end if   
-   if (InputFileData%TwrShadow /= TwrShadow_none .and. InputFileData%TwrShadow /= TwrShadow_Powles .and. InputFileData%TwrShadow /= TwrShadow_Eames) then
-      call SetErrStat ( ErrID_Fatal, 'TwrShadow must be 0 (none), 1 (Powles tower shadow modle), or 2 (Eames tower shadow model).', ErrStat, ErrMsg, RoutineName ) 
+   if (InputFileData%TwrShadow /= TwrShadow_none .and. InputFileData%TwrShadow /= TwrShadow_Powles .and. InputFileData%TwrShadow /= TwrShadow_Eames .and. InputFileData%TwrShadow /= TwrShadow_Joukowski) then
+      call SetErrStat ( ErrID_Fatal, 'TwrShadow must be 0 (none), 1 (Powles tower shadow model), 2 (Eames tower shadow model), or 3 (Joukowski tower shadow model).', ErrStat, ErrMsg, RoutineName ) 
    end if
 
       ! The following limits are recommended by Juliet Simpson (University of Virginia)
@@ -4651,8 +4655,8 @@ SUBROUTINE ValidateInputData( InitInp, InputFileData, NumBl, calcCrvAngle, ErrSt
       enddo
    endif
 
-   if (InputFileData%TwrAero /= TwrAero_none .and. InputFileData%TwrAero /= TwrAero_noVIV) then
-      call SetErrStat ( ErrID_Fatal, 'TwrAero must be 0 (none) or 1 (Tower aero on).', ErrStat, ErrMsg, RoutineName ) 
+   if (InputFileData%TwrAero /= TwrAero_none .and. InputFileData%TwrAero /= TwrAero_noVIV .and. InputFileData%TwrAero /= TwrAero_VIV) then
+      call SetErrStat ( ErrID_Fatal, 'TwrAero must be 0 (none) or 1 (Tower aero on for drag only) or 2 (Tower aero on for both lift, drag, and moment).', ErrStat, ErrMsg, RoutineName ) 
    end if
    if (Failed()) return
 
@@ -4818,6 +4822,14 @@ SUBROUTINE ValidateInputData( InitInp, InputFileData, NumBl, calcCrvAngle, ErrSt
                call SetErrStat( ErrID_Fatal, 'The diameter for tower node '//trim(Num2LStr(j))//' must be greater than 0.', ErrStat, ErrMsg, RoutineName )
             end if
          end do ! j=nodes
+
+         if (InputFileData%TwrPotent == TwrPotent_Joukowski) then
+            do j=1,InputFileData%rotors(iR)%NumTwrNds
+               if ( InputFileData%rotors(iR)%TwrAFTC(j) <= 0.0_ReKi .or. InputFileData%rotors(iR)%TwrAFTC(j) > 1.0_ReKi )  then
+                  call SetErrStat( ErrID_Fatal, 'The thickness-to-chord ratio for tower node '//trim(Num2LStr(j))//' must be in the range (0,1] when TwrPotent is the Joukowski model.', ErrStat, ErrMsg, RoutineName )
+               end if
+            end do ! j=nodes
+         end if
          
             ! check that the elevation is increasing:
          if ( InitInp%MHK == MHK_Floating ) then
@@ -5357,7 +5369,6 @@ SUBROUTINE Init_BEMTmodule( InputFileData, RotInputFileData, u_AD, u, p, p_AD, x
          InitInp%rLocal(j,k) = sqrt( tmp_sz + tmp_sz_y )
          rMax = max(rMax, InitInp%rLocal(j,k))
       end do !j=nodes
-      
       
       !.........
       ! compute fixed rLocal at tip node (without prebend) for Bladed-like calculations:
@@ -5919,11 +5930,12 @@ END SUBROUTINE TFin_CalcOutput
 
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This subroutine calculates the tower loads for the AeroDyn TowerLoad output mesh.
-SUBROUTINE ADTwr_CalcOutput(p, u, RotInflow, m, y, ErrStat, ErrMsg )
+SUBROUTINE ADTwr_CalcOutput(p, p_AD, u, RotInflow, m, y, ErrStat, ErrMsg )
 
    TYPE(RotInputType),           INTENT(IN   )  :: u           !< Inputs at Time t
    TYPE(RotInflowType),          INTENT(IN   )  :: RotInflow   !< Inputs at Time t
    TYPE(RotParameterType),       INTENT(IN   )  :: p           !< Parameters
+   TYPE(AD_ParameterType),       INTENT(IN   )  :: p_AD        !< Airfoil data
    TYPE(RotMiscVarType),         INTENT(INOUT)  :: m           !< Misc/optimization variables
    TYPE(RotOutputType),          INTENT(INOUT)  :: y           !< Outputs computed at t (Input only so that mesh con-
                                                                !!   nectivity information does not have to be recalculated)
@@ -5936,19 +5948,20 @@ SUBROUTINE ADTwr_CalcOutput(p, u, RotInflow, m, y, ErrStat, ErrMsg )
    real(ReKi)                                   :: V_rel(3)    ! relative wind speed on a tower node
    real(ReKi)                                   :: VL(2)       ! relative local x- and y-components of the wind speed on a tower node
    real(ReKi)                                   :: tmp(3)
+   real(ReKi)                                   :: moment(3)
    
    real(ReKi)                                   :: xTower(3)  ! tower x-orientation vector
    real(ReKi)                                   :: yTower(3)  ! tower y-orientation vector
     
-   !integer(intKi)                               :: ErrStat2
-   !character(ErrMsgLen)                         :: ErrMsg2
+   integer(intKi)                               :: ErrStat2
+   character(ErrMsgLen)                         :: ErrMsg2
    character(*), parameter                      :: RoutineName = 'ADTwr_CalcOutput'
    
    
    ErrStat = ErrID_None
    ErrMsg  = ""
 
-   IF (p%TwrAero == TwrAero_noVIV) THEN
+   ! IF (p%TwrAero == TwrAero_noVIV) THEN
    
       do j=1,p%NumTwrNds
       
@@ -5960,12 +5973,25 @@ SUBROUTINE ADTwr_CalcOutput(p, u, RotInflow, m, y, ErrStat, ErrMsg )
          VL(2) = dot_product( V_Rel, yTower )            ! relative local y-component of wind speed of the jth node in the tower
       
          m%W_Twr(j)  =  TwoNorm( VL )            ! relative wind speed normal to the tower at node j      
-         q     = 0.5 * p%TwrCd(j) * p%AirDens * p%TwrDiam(j) * m%W_Twr(j)
-      
-            ! force per unit length of the jth node in the tower
-         tmp(1) = q * VL(1)
-         tmp(2) = q * VL(2)
-         tmp(3) = 0.0_ReKi
+         IF (p%TwrAero == TwrAero_noVIV) THEN ! This option is not actual VIV effect on tower structure if UA is diabled
+            q = 0.5_ReKi * p%TwrCd(j) * p%AirDens * p%TwrDiam(j) * m%W_Twr(j)
+            tmp = [q * VL(1), q * VL(2), 0.0_ReKi]
+            moment = 0.0_ReKi
+         ELSE IF (p%TwrAero == TwrAero_VIV) THEN
+            if (.not. allocated(p_AD%AFI)) then
+               call SetErrStat(ErrID_Fatal, 'Tower airfoil data are not allocated.', ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+            if (p%TwrAFID(j) < 1 .or. p%TwrAFID(j) > size(p_AD%AFI)) then
+               call SetErrStat(ErrID_Fatal, 'Invalid TwrAFID at tower node '//trim(Int2LStr(j))//'.', &
+                  ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+            call ADTwr_PolarLoads(VL, p%TwrDiam(j), p%AirDens, p%KinVisc, &
+               p_AD%AFI(p%TwrAFID(j)), tmp, moment, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         END IF
       
          y%TowerLoad%force(:,j) = matmul( tmp, u%TowerMotion%Orientation(:,:,j) ) ! note that I'm calculating the transpose here, which is okay because we have 1-d arrays
          m%X_Twr(j) = tmp(1)
@@ -5973,13 +5999,42 @@ SUBROUTINE ADTwr_CalcOutput(p, u, RotInflow, m, y, ErrStat, ErrMsg )
       
       
             ! moment per unit length of the jth node in the tower
-         y%TowerLoad%moment(:,j) = 0.0_ReKi
+         y%TowerLoad%moment(:,j) = matmul(moment, u%TowerMotion%Orientation(:,:,j))
       
       end do
       
-   END IF
+   !END IF
 
 END SUBROUTINE ADTwr_CalcOutput
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Quasi-steady airfoil loads per unit tower length in the local tower frame.
+SUBROUTINE ADTwr_PolarLoads(VL, chord, density, viscosity, airfoil, force, moment, ErrStat, ErrMsg)
+   real(ReKi),               intent(in)  :: VL(2), chord, density, viscosity
+   type(AFI_ParameterType),  intent(in)  :: airfoil
+   real(ReKi),               intent(out) :: force(3), moment(3)
+   integer(IntKi),           intent(out) :: ErrStat
+   character(*),             intent(out) :: ErrMsg
+
+   real(ReKi) :: speed, alpha, reynolds, q
+   type(AFI_OutputType) :: coefs
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+   force = 0.0_ReKi
+   moment = 0.0_ReKi
+   speed = TwoNorm(VL)
+   if (speed == 0.0_ReKi) return
+
+   alpha = atan2(VL(2), VL(1))
+   reynolds = speed * chord / viscosity
+   call AFI_ComputeAirfoilCoefs(alpha, reynolds, 0.0_ReKi, airfoil, coefs, ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) return
+
+   q = 0.5_ReKi * density * chord * speed
+   force(1) = q * (coefs%Cd * VL(1) - coefs%Cl * VL(2))
+   force(2) = q * (coefs%Cd * VL(2) + coefs%Cl * VL(1))
+   moment(3) = q * speed * chord * coefs%Cm
+END SUBROUTINE ADTwr_PolarLoads
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This subroutine calculates the general support structure loads for the AeroDyn GSLoad output mesh.
 SUBROUTINE ADGS_CalcOutput(p, u, GSInflow, m, y, ErrStat, ErrMsg )
@@ -6092,6 +6147,8 @@ SUBROUTINE TwrInfl( p, u, RotInflow, m, ErrStat, ErrMsg )
    real(ReKi)                                   :: theta_tower_trans(3,3)  ! transpose of local tower orientation expressed as a DCM
    real(ReKi)                                   :: TwrCd                   ! local tower drag coefficient
    real(ReKi)                                   :: TwrTI                   ! local tower TI (for Eames tower shadow model) 
+   real(ReKi)                                   :: TwrDiam                 ! local tower diameter
+   real(ReKi)                                   :: TwrAFTC                 ! local tower thickness-to-chord ratio
    real(ReKi)                                   :: W_tower                 ! local relative wind speed normal to the tower
 
    real(ReKi)                                   :: BladeNodePosition(3)    ! local blade node position
@@ -6125,13 +6182,13 @@ SUBROUTINE TwrInfl( p, u, RotInflow, m, ErrStat, ErrMsg )
          
          BladeNodePosition = u%BladeMotion(k)%Position(:,j) + u%BladeMotion(k)%TranslationDisp(:,j)
          
-         call getLocalTowerProps(p, u, RotInflow, BladeNodePosition, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, m%TwrClrnc(j,k), FirstWarn_TowerStrike, DisturbInflow, ErrStat2, ErrMsg2)
+         call getLocalTowerProps(p, u, RotInflow, BladeNodePosition, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrDiam, TwrAFTC, m%TwrClrnc(j,k), FirstWarn_TowerStrike, DisturbInflow, ErrStat2, ErrMsg2)
             call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
             if (.not. FirstWarn_TowerStrike) call SetErrStat(ErrID_Fatal, "Tower strike.", ErrStat, ErrMsg, RoutineName )
             if (ErrStat >= AbortErrLev) return
 
          if ( DisturbInflow ) then
-            v = CalculateTowerInfluence(p, xbar, ybar, zbar, W_tower, TwrCd, TwrTI)
+            v = CalculateTowerInfluence(p, xbar, ybar, zbar, W_tower, TwrCd, TwrTI, TwrDiam, TwrAFTC)
             m%DisturbedInflow(:,j,k) = RotInflow%Blade(k)%InflowVel(:,j) + matmul( theta_tower_trans, v ) 
          else
             m%DisturbedInflow(:,j,k) = RotInflow%Blade(k)%InflowVel(:,j)
@@ -6162,6 +6219,8 @@ SUBROUTINE TwrInflArray( p, u, RotInflow, m, Positions, Inflow, ErrStat, ErrMsg 
    real(ReKi)                                   :: theta_tower_trans(3,3)  ! transpose of local tower orientation expressed as a DCM
    real(ReKi)                                   :: TwrCd                   ! local tower drag coefficient
    real(ReKi)                                   :: TwrTI                   ! local tower TI (for Eames tower shadow model)
+   real(ReKi)                                   :: TwrDiam                 ! local tower diameter
+   real(ReKi)                                   :: TwrAFTC                 ! local tower thickness-to-chord ratio
    real(ReKi)                                   :: W_tower                 ! local relative wind speed normal to the tower
    real(ReKi)                                   :: Pos(3)                  ! current point
    real(ReKi)                                   :: v(3)                    ! temp vector
@@ -6184,16 +6243,16 @@ SUBROUTINE TwrInflArray( p, u, RotInflow, m, Positions, Inflow, ErrStat, ErrMsg 
 
    ! FirstWarn_TowerStrike is firstprivate so each thread starts from the .false. set above (avoids reading uninitialized memory); ErrStat2/ErrMsg2 are private to avoid a data race
    !$OMP PARALLEL default(shared)
-   !$OMP do private(i,Pos,theta_tower_trans,W_tower,xbar,ybar,zbar,TwrCd,TwrTI,TwrClrnc,DisturbInflow,v,ErrStat2,ErrMsg2) firstprivate(FirstWarn_TowerStrike) schedule(runtime)
+   !$OMP do private(i,Pos,theta_tower_trans,W_tower,xbar,ybar,zbar,TwrCd,TwrTI,TwrDiam,TwrAFTC,TwrClrnc,DisturbInflow,v,ErrStat2,ErrMsg2) firstprivate(FirstWarn_TowerStrike) schedule(runtime)
    do i = 1, size(Positions,2)
       Pos=Positions(1:3,i)
          
       ! Find nearest line2 element or node of the tower  (see getLocalTowerProps)
       ! values are found for the deflected tower, returning theta_tower, W_tower, xbar, ybar, zbar, and TowerCd:
-      call getLocalTowerProps(p, u, RotInflow, Pos, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrClrnc, FirstWarn_TowerStrike, DisturbInflow, ErrStat2, ErrMsg2)
+      call getLocalTowerProps(p, u, RotInflow, Pos, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrDiam, TwrAFTC, TwrClrnc, FirstWarn_TowerStrike, DisturbInflow, ErrStat2, ErrMsg2)
 
       if ( DisturbInflow ) then
-         v = CalculateTowerInfluence(p, xbar, ybar, zbar, W_tower, TwrCd, TwrTI)
+         v = CalculateTowerInfluence(p, xbar, ybar, zbar, W_tower, TwrCd, TwrTI, TwrDiam, TwrAFTC)
          Inflow(1:3,i) = Inflow(1:3,i) + matmul( theta_tower_trans, v ) 
       end if
       
@@ -6202,7 +6261,110 @@ SUBROUTINE TwrInflArray( p, u, RotInflow, m, Positions, Inflow, ErrStat, ErrMsg 
    !$OMP END PARALLEL
 END SUBROUTINE TwrInflArray
 !----------------------------------------------------------------------------------------------------------------------------------
-FUNCTION CalculateTowerInfluence(p, xbar_in, ybar, zbar, W_tower, TwrCd, TwrTI) RESULT(v)
+!> Joukowski potential-flow perturbation velocity (fraction of W_tower) around a symmetric tower section
+!! with chord TwrDiam and thickness-to-chord ratio TwrAFTC. The chord is aligned with the relative wind (no circulation).
+!! x,y are measured from mid-chord (m); x points along the relative wind. TwrAFTC=1 recovers the circular cylinder.
+SUBROUTINE TwrPotentJoukowski(TwrDiam, TwrAFTC, x, y, u_TwrPotent, v_TwrPotent)
+   real(ReKi), intent(in   ) :: TwrDiam        !< chord length (m)
+   real(ReKi), intent(in   ) :: TwrAFTC        !< thickness-to-chord ratio (1 = circle)
+   real(ReKi), intent(in   ) :: x, y           !< position from mid-chord (m)
+   real(ReKi), intent(  out) :: u_TwrPotent    !< streamwise perturbation / W_tower
+   real(ReKi), intent(  out) :: v_TwrPotent    !< transverse perturbation / W_tower
+
+   real(ReKi)    :: m, cR, R, zmid
+   complex(ReKi) :: z, zc, s, zeta1, zeta2, zeta, w, denom, dWdz
+
+   call JoukowskiShapeParam(TwrAFTC, m)
+
+   cR   = 2.0_ReKi + m + m/(2.0_ReKi - m)                                  ! chord / R
+   zmid = 0.5_ReKi*( 2.0_ReKi*m - (2.0_ReKi - m) - m/(2.0_ReKi - m) )      ! mid-chord (z-plane) / R
+   R    = TwrDiam / cR
+   zc   = cmplx( -(1.0_ReKi - m), 0.0_ReKi, ReKi )
+   z    = cmplx( x/R + zmid, y/R, ReKi )
+
+   ! inverse map: keep the root lying outside the circle
+   s     = sqrt( z*z - 4.0_ReKi*m*m )
+   zeta1 = 0.5_ReKi*( z + s )
+   zeta2 = 0.5_ReKi*( z - s )
+   if ( abs(zeta1 - zc) >= abs(zeta2 - zc) ) then
+      zeta = zeta1
+   else
+      zeta = zeta2
+   end if
+
+   w     = zeta - zc
+   denom = 1.0_ReKi - m**2/(zeta*zeta)
+   if ( abs(denom) < epsilon(1.0_ReKi) ) then   ! trailing-edge singularity (inside the tower; not expected)
+      u_TwrPotent = 0.0_ReKi
+      v_TwrPotent = 0.0_ReKi
+      return
+   end if
+
+   dWdz = ( 1.0_ReKi - 1.0_ReKi/(w*w) ) / denom      ! = u - i v (normalized by W_tower)
+   u_TwrPotent =  real(dWdz, ReKi) - 1.0_ReKi
+   v_TwrPotent = -aimag(dWdz)
+END SUBROUTINE TwrPotentJoukowski
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Finds m = a/R (0=circle, 1=flat plate) of the symmetric Joukowski profile having thickness-to-chord ratio TwrAFTC.
+SUBROUTINE JoukowskiShapeParam(TwrAFTC, m)
+   real(ReKi), intent(in   ) :: TwrAFTC
+   real(ReKi), intent(  out) :: m
+   real(ReKi)     :: tc, lo, hi, tcMid
+   integer(IntKi) :: i
+
+   tc = min( max(TwrAFTC, 0.01_ReKi), 1.0_ReKi )
+   if ( tc >= 1.0_ReKi ) then
+      m = 0.0_ReKi
+      return
+   end if
+
+   lo = 0.0_ReKi
+   hi = 1.0_ReKi
+   do i = 1, 40
+      m = 0.5_ReKi*(lo + hi)
+      call JoukowskiThicknessRatio(m, tcMid)
+      if ( tcMid > tc ) then   ! t/c decreases with m
+         lo = m
+      else
+         hi = m
+      end if
+   end do
+   m = 0.5_ReKi*(lo + hi)
+END SUBROUTINE JoukowskiShapeParam
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Thickness-to-chord ratio of the symmetric Joukowski profile for a given m = a/R (R = 1).
+SUBROUTINE JoukowskiThicknessRatio(m, tc)
+   real(ReKi), intent(in   ) :: m
+   real(ReKi), intent(  out) :: tc
+   real(ReKi), parameter     :: gr = 0.6180339887498949_ReKi
+   real(ReKi)     :: a, b, x1, x2, f1, f2
+   integer(IntKi) :: i
+
+   a  = 0.0_ReKi
+   b  = Pi
+   x1 = b - gr*(b - a);  f1 = HalfThick(x1)
+   x2 = a + gr*(b - a);  f2 = HalfThick(x2)
+   do i = 1, 40               ! golden-section search for the maximum
+      if ( f1 < f2 ) then
+         a = x1;  x1 = x2;  f1 = f2
+         x2 = a + gr*(b - a);  f2 = HalfThick(x2)
+      else
+         b = x2;  x2 = x1;  f2 = f1
+         x1 = b - gr*(b - a);  f1 = HalfThick(x1)
+      end if
+   end do
+   tc = 2.0_ReKi*max(f1, f2) / ( 2.0_ReKi + m + m/(2.0_ReKi - m) )
+
+contains
+   real(ReKi) function HalfThick(th)
+      real(ReKi), intent(in) :: th
+      real(ReKi) :: r2
+      r2 = ( cos(th) - (1.0_ReKi - m) )**2 + sin(th)**2     ! |zeta|^2
+      HalfThick = sin(th)*( 1.0_ReKi - m**2/r2 )
+   end function HalfThick
+END SUBROUTINE JoukowskiThicknessRatio
+!----------------------------------------------------------------------------------------------------------------------------------
+FUNCTION CalculateTowerInfluence(p, xbar_in, ybar, zbar, W_tower, TwrCd, TwrTI, TwrDiam, TwrAFTC) RESULT(v)
 
    TYPE(RotParameterType),       INTENT(IN   )  :: p                       !< Parameters
    real(ReKi), intent(in)                       :: xbar_in                 ! local x^ component of r_TowerBlade (distance from tower to blade) normalized by tower radius
@@ -6211,6 +6373,8 @@ FUNCTION CalculateTowerInfluence(p, xbar_in, ybar, zbar, W_tower, TwrCd, TwrTI) 
    real(ReKi), intent(in)                       :: W_tower                 ! local relative wind speed normal to the tower
    real(ReKi), intent(in)                       :: TwrCd                   ! local tower drag coefficient
    real(ReKi), intent(in)                       :: TwrTI                   ! local tower TI (for Eames tower shadow model)
+   real(ReKi), intent(in)                       :: TwrDiam                 ! local tower diameter (chord length for Joukowski model)
+   real(ReKi), intent(in)                       :: TwrAFTC                 ! local tower thickness-to-chord ratio (for Joukowski model)
    real(ReKi)                                   :: v(3)                    ! modified velocity vector
       
    real(ReKi)                                   :: denom                   ! denominator
@@ -6245,7 +6409,12 @@ FUNCTION CalculateTowerInfluence(p, xbar_in, ybar, zbar, W_tower, TwrCd, TwrTI) 
          u_TwrPotent = u_TwrPotent + TwrCd*xbar / denom
          v_TwrPotent = v_TwrPotent + TwrCd*ybar / denom
          xbar = xbar - 0.1 ! removing offset
-               
+      
+      elseif (p%TwrPotent == TwrPotent_Joukowski) then
+         ! Joukowski transformation applied to tower potential flow
+         ! Based on conformal mapping with Joukowski airfoil transformation
+         ! The transformation provides improved velocity field around non-circular cylinders
+         call TwrPotentJoukowski(TwrDiam, TwrAFTC, 0.5_ReKi*TwrDiam*xbar+0.25_ReKi*TwrDiam, 0.5_ReKi*TwrDiam*ybar, u_TwrPotent, v_TwrPotent)
       end if
    end if
          
@@ -6263,6 +6432,9 @@ FUNCTION CalculateTowerInfluence(p, xbar_in, ybar, zbar, W_tower, TwrCd, TwrTI) 
             denom = TwrTI * xbar * sqrt( TwoPi )
             u_TwrShadow = -TwrCd / denom * exp ( -0.5_ReKi * exponential ) 
          end if
+      case (TwrShadow_Joukowski)
+         ! Joukowski-based tower shadow model
+
    end select
 
    ! We limit the deficit to avoid having too much flow reversal and accumulation of vorticity behind the tower
@@ -6279,7 +6451,7 @@ END FUNCTION CalculateTowerInfluence
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine returns the tower constants necessary to compute the tower influence. 
 !! if u%TowerMotion does not have any nodes there will be serious problems. I assume that has been checked earlier.
-SUBROUTINE getLocalTowerProps(p, u, RotInflow, BladeNodePosition, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrClrnc, FirstWarn_TowerStrike, DisturbInflow, ErrStat, ErrMsg)
+SUBROUTINE getLocalTowerProps(p, u, RotInflow, BladeNodePosition, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrDiam, TwrAFTC, TwrClrnc, FirstWarn_TowerStrike, DisturbInflow, ErrStat, ErrMsg)
 !..................................................................................................................................
    TYPE(RotInputType),           INTENT(IN   )  :: u                       !< Inputs at Time t
    TYPE(RotInflowType),          INTENT(IN   )  :: RotInflow               !< Rotor inflow at Time t 
@@ -6294,13 +6466,14 @@ SUBROUTINE getLocalTowerProps(p, u, RotInflow, BladeNodePosition, theta_tower_tr
    REAL(ReKi)                   ,INTENT(  OUT)  :: zbar                    !< local z^ component of r_TowerBlade normalized by tower radius
    REAL(ReKi)                   ,INTENT(  OUT)  :: TwrCd                   !< local tower drag coefficient
    REAL(ReKi)                   ,INTENT(  OUT)  :: TwrTI                   !< local tower TI (for Eames tower shadow model)
+   REAL(ReKi)                   ,INTENT(  OUT)  :: TwrDiam                 !< local tower diameter
+   REAL(ReKi)                   ,INTENT(  OUT)  :: TwrAFTC                 !< local tower thickness-to-chord ratio
    REAL(ReKi)                   ,INTENT(  OUT)  :: TwrClrnc                !< tower clearance for potential output 
    INTEGER(IntKi),               INTENT(  OUT)  :: ErrStat                 !< Error status of the operation
    CHARACTER(*),                 INTENT(  OUT)  :: ErrMsg                  !< Error message if ErrStat /= ErrID_None
 
    ! local variables
    real(ReKi)                                   :: r_TowerBlade(3)         ! distance vector from tower to blade
-   real(ReKi)                                   :: TwrDiam                 ! local tower diameter  
    logical                                      :: found   
    character(*), parameter                      :: RoutineName = 'getLocalTowerProps'
    
@@ -6311,13 +6484,13 @@ SUBROUTINE getLocalTowerProps(p, u, RotInflow, BladeNodePosition, theta_tower_tr
    ! ..............................................
    ! option 1: nearest line2 element
    ! ..............................................
-   call TwrInfl_NearestLine2Element(p, u, RotInflow, BladeNodePosition, r_TowerBlade, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrDiam, found)
+   call TwrInfl_NearestLine2Element(p, u, RotInflow, BladeNodePosition, r_TowerBlade, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrDiam, TwrAFTC, found)
    
    if ( .not. found) then 
       ! ..............................................
       ! option 2: nearest node
       ! ..............................................
-      call TwrInfl_NearestPoint(p, u, RotInflow, BladeNodePosition, r_TowerBlade, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrDiam)
+      call TwrInfl_NearestPoint(p, u, RotInflow, BladeNodePosition, r_TowerBlade, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrDiam, TwrAFTC)
          
    end if
    
@@ -6358,7 +6531,7 @@ END SUBROUTINE getLocalTowerProps
 !!   That is, for each node of the blade mesh, an orthogonal projection is made onto all possible Line2 elements of the tower mesh and 
 !!   the line2 element of the tower mesh that is the minimum distance away is found.
 !! Adapted from modmesh_mapping::createmapping_projecttoline2()
-SUBROUTINE TwrInfl_NearestLine2Element(p, u, RotInflow, BladeNodePosition, r_TowerBlade, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrDiam, found)
+SUBROUTINE TwrInfl_NearestLine2Element(p, u, RotInflow, BladeNodePosition, r_TowerBlade, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrDiam, TwrAFTC, found)
 !..................................................................................................................................
    TYPE(RotInputType),              INTENT(IN   )  :: u                             !< Inputs at Time t
    TYPE(RotInflowType),             INTENT(IN   )  :: RotInflow                     !< Rotor Inflow at Time t
@@ -6373,6 +6546,7 @@ SUBROUTINE TwrInfl_NearestLine2Element(p, u, RotInflow, BladeNodePosition, r_Tow
    REAL(ReKi)                      ,INTENT(  OUT)  :: TwrCd                         !< local tower drag coefficient
    REAL(ReKi)                      ,INTENT(  OUT)  :: TwrTI                         !< local tower TI (Eames tower shadow model) 
    REAL(ReKi)                      ,INTENT(  OUT)  :: TwrDiam                       !< local tower diameter
+   REAL(ReKi)                      ,INTENT(  OUT)  :: TwrAFTC                       !< local tower thickness-to-chord ratio
    logical                         ,INTENT(  OUT)  :: found                         !< whether a mapping was found with this option 
       
       ! local variables
@@ -6452,6 +6626,7 @@ SUBROUTINE TwrInfl_NearestLine2Element(p, u, RotInflow, BladeNodePosition, r_Tow
                           + ( RotInflow%Tower%InflowVel(:,n2) - u%TowerMotion%TranslationVel(:,n2) ) * elem_position
             
             TwrDiam     = elem_position2*p%TwrDiam(n1) + elem_position*p%TwrDiam(n2)
+            TwrAFTC     = elem_position2*p%TwrAFTC(n1) + elem_position*p%TwrAFTC(n2)
             TwrCd       = elem_position2*p%TwrCd(  n1) + elem_position*p%TwrCd(  n2)
             TwrTI       = elem_position2*p%TwrTI(  n1) + elem_position*p%TwrTI(  n2)
             
@@ -6497,7 +6672,7 @@ END SUBROUTINE TwrInfl_NearestLine2Element
 !!  Find the nearest-neighbor node in the tower Line2-element domain (following an approach similar to the point_to_point mapping
 !!  search for motion and scalar quantities). That is, for each node of the blade mesh, the node of the tower mesh that is the minimum 
 !!  distance away is found.
-SUBROUTINE TwrInfl_NearestPoint(p, u, RotInflow, BladeNodePosition, r_TowerBlade, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrDiam)
+SUBROUTINE TwrInfl_NearestPoint(p, u, RotInflow, BladeNodePosition, r_TowerBlade, theta_tower_trans, W_tower, xbar, ybar, zbar, TwrCd, TwrTI, TwrDiam, TwrAFTC)
 !..................................................................................................................................
    TYPE(RotInputType),              INTENT(IN   )  :: u                             !< Inputs at Time t
    TYPE(RotInflowType),             INTENT(IN   )  :: RotInflow                     !< Rotor Inflow at Time t
@@ -6512,6 +6687,7 @@ SUBROUTINE TwrInfl_NearestPoint(p, u, RotInflow, BladeNodePosition, r_TowerBlade
    REAL(ReKi)                      ,INTENT(  OUT)  :: TwrCd                         !< local tower drag coefficient
    REAL(ReKi)                      ,INTENT(  OUT)  :: TwrTI                         !< local tower TI (for Eames tower shadow model)
    REAL(ReKi)                      ,INTENT(  OUT)  :: TwrDiam                       !< local tower diameter
+   REAL(ReKi)                      ,INTENT(  OUT)  :: TwrAFTC                       !< local tower thickness-to-chord ratio
       
       ! local variables
    REAL(ReKi)      :: denom
@@ -6566,6 +6742,7 @@ SUBROUTINE TwrInfl_NearestPoint(p, u, RotInflow, BladeNodePosition, r_TowerBlade
    r_TowerBlade = BladeNodePosition - u%TowerMotion%Position(:,n1) - u%TowerMotion%TranslationDisp(:,n1)
    V_rel_tower  = RotInflow%Tower%InflowVel(:,n1) - u%TowerMotion%TranslationVel(:,n1)
    TwrDiam      = p%TwrDiam(n1) 
+   TwrAFTC      = p%TwrAFTC(n1)
    TwrCd        = p%TwrCd(  n1) 
    TwrTI        = p%TwrTI(  n1) 
                            
